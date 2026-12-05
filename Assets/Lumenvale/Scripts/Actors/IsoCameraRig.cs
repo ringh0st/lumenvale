@@ -9,6 +9,8 @@ namespace Lumenvale
         public float pitch = 48f;      // how steeply we look down
         public float yaw = 45f;        // which corner we look from
         public float distance = 24f;
+        public float minDistance = 14f;
+        public float maxDistance = 36f;
         public float fieldOfView = 30f;
         public float smoothTime = 0.25f;
         public Vector3 lookOffset = new Vector3(0f, 0.8f, 0f);
@@ -17,6 +19,12 @@ namespace Lumenvale
         Vector3 focus, velocity;
 
         void Awake() { cam = GetComponent<Camera>(); }
+
+        /// <summary>Swing the camera around the hero (drag on the screen).</summary>
+        public void Orbit(float degrees) { yaw += degrees; }
+
+        /// <summary>Move closer or further away (pinch, or mouse wheel). Above 1 = further.</summary>
+        public void Zoom(float factor) { distance = Mathf.Clamp(distance * factor, minDistance, maxDistance); }
 
         /// <summary>Jump straight to the target (used when a level starts).</summary>
         public void Snap()

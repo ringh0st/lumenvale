@@ -62,6 +62,30 @@ namespace Lumenvale.EditorTools
             EditorSceneManager.OpenScene(ScenePath);
         }
 
+        [MenuItem("Lumenvale/Rebuild Placeholder Materials (resets their colours)", priority = 20)]
+        public static void RebuildMaterials()
+        {
+            var theme = AssetDatabase.LoadAssetAtPath<LevelTheme>(ThemePath);
+            if (theme)
+            {
+                // Empty the placeholder material slots, delete the old files, then make fresh ones.
+                foreach (FieldInfo field in typeof(LevelTheme).GetFields(BindingFlags.Public | BindingFlags.Instance))
+                {
+                    if (field.FieldType != typeof(Material)) continue;
+                    string path = AssetDatabase.GetAssetPath(field.GetValue(theme) as Material);
+                    if (!string.IsNullOrEmpty(path) && path.StartsWith(MaterialFolder)) field.SetValue(theme, null);
+                }
+            }
+            foreach (string guid in AssetDatabase.FindAssets("t:Material", new[] { MaterialFolder }))
+                AssetDatabase.DeleteAsset(AssetDatabase.GUIDToAssetPath(guid));
+
+            EnsureFolder(MaterialFolder);
+            EnsureFolder(SettingsFolder);
+            EnsureTheme();
+            AssetDatabase.SaveAssets();
+            Debug.Log("[Lumenvale] Placeholder materials rebuilt.");
+        }
+
         public static void Run()
         {
             EnsureFolder(SettingsFolder);

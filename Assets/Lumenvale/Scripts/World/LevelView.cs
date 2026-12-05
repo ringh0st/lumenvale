@@ -16,9 +16,10 @@ namespace Lumenvale
 
         public LevelGrid Grid { get; private set; }
         public LevelTheme Theme { get; private set; }
-        public Crystal Crystal { get; private set; }
         public Gate Gate { get; private set; }
+        public readonly List<Crystal> Crystals = new List<Crystal>();
         public readonly List<Mirror> Mirrors = new List<Mirror>();
+        public readonly List<Crate> Crates = new List<Crate>();
         public readonly List<Gem> Gems = new List<Gem>();
 
         // ------------------------------------------------------------------ grid <-> world
@@ -61,6 +62,29 @@ namespace Lumenvale
 
         public static float DirToYaw(Dir dir) { return (int)dir * 90f; }
 
+        public static Vector3 DirToVector(Dir dir) { return new Vector3(DirUtil.Dc(dir), 0f, -DirUtil.Dr(dir)); }
+
+        public Crate CrateAt(int col, int row)
+        {
+            foreach (Crate crate in Crates) if (crate.col == col && crate.row == row) return crate;
+            return null;
+        }
+
+        /// <summary>Pushes the crate on that cell one tile. Returns false (and the crate shakes) if it cannot move.</summary>
+        public bool TryPushCrate(int col, int row, Dir dir)
+        {
+            Crate crate = CrateAt(col, row);
+            if (!crate) return false;
+            if (!Grid.TryPushCrate(col, row, dir))
+            {
+                crate.Refuse();
+                return false;
+            }
+            int toCol = col + DirUtil.Dc(dir), toRow = row + DirUtil.Dr(dir);
+            crate.SlideTo(toCol, toRow, CellToWorld(toCol, toRow));
+            return true;
+        }
+
         // ------------------------------------------------------------------ building
 
         public void Build(LevelGrid grid, LevelTheme theme)
@@ -81,13 +105,21 @@ namespace Lumenvale
                     switch (kind)
                     {
                         case CellKind.Water:
-                            if (grid.HasLily(c, r)) BuildLilyPad(cell, c, r);
+                            char decor = grid.Decor(c, r);
+                            if (decor == 'o') BuildLilyPad(cell, c, r);
+                            else if (decor == 'r') BuildReeds(cell, c, r);
+                            else if (decor == 'm') BuildMushrooms(cell, c, r);
                             break;
                         case CellKind.Path:
                             BuildTile(cell, c, r, 1f);
                             break;
-                        case CellKind.Exit:
-                            BuildExit(cell, c, r);
+                        case CellKind.Prism:
+                            BuildTile(cell, c, r, 0.8f);
+                            BuildPrism(cell);
+                            break;
+                        case CellKind.Tree:
+                            BuildTile(cell, c, r, 0.7f);
+                            BuildTree(cell, c, r);
                             break;
                         case CellKind.Mirror:
                             BuildTile(cell, c, r, 0.8f);
@@ -99,7 +131,7 @@ namespace Lumenvale
                             break;
                         case CellKind.Crystal:
                             BuildTile(cell, c, r, 0.9f);
-                            BuildCrystal(cell);
+                            BuildCrystal(cell, c, r);
                             break;
                         case CellKind.Gate:
                             BuildTile(cell, c, r, 1f);
@@ -116,6 +148,7 @@ namespace Lumenvale
                     }
 
                     if (grid.HasGem(c, r)) BuildGem(cell, c, r);
+                    if (grid.HasCrate(c, r)) BuildCrate(c, r);
                 }
             }
         }
@@ -143,19 +176,6 @@ namespace Lumenvale
                 new Vector3(width, 0.35f, width), Theme.stone, new Vector3(0f, wobble, 0f));
             Shapes.Prim(PrimitiveType.Cube, cell, "Foot", new Vector3(0f, -0.95f, 0f),
                 new Vector3(width * 0.78f, 1.2f, width * 0.78f), Theme.stoneDark, new Vector3(0f, wobble, 0f));
-        }
-
-        void BuildExit(Transform cell, int c, int r)
-        {
-            Transform art = Shapes.Spawn(Theme.exitTilePrefab, cell, "Exit");
-            if (art) return;
-
-            BuildTile(cell, c, r, 1f);
-            Shapes.Prim(PrimitiveType.Cylinder, cell, "Exit Ring", new Vector3(0f, 0.03f, 0f),
-                new Vector3(1.5f, 0.02f, 1.5f), Theme.exitGlow, default(Vector3), false);
-            Transform beacon = Shapes.Prim(PrimitiveType.Cylinder, cell, "Exit Beacon", new Vector3(0f, 1.6f, 0f),
-                new Vector3(0.9f, 1.6f, 0.9f), Theme.exitGlow, default(Vector3), false);
-            beacon.gameObject.AddComponent<Bobber>().height = 0.15f;
         }
 
         void BuildMirror(Transform cell, int c, int r)
@@ -206,31 +226,123 @@ namespace Lumenvale
             AddPointLight(root, new Vector3(0f, BeamHeight + 0.4f, 0f), new Color(1f, 0.82f, 0.5f), 7f, 5f);
         }
 
-        void BuildCrystal(Transform cell)
+        void BuildCrystal(Transform cell, int c, int r)
         {
-            Crystal = cell.gameObject.AddComponent<Crystal>();
-            Crystal.awakeMaterial = Theme.crystalAwake;
+            var crystal = cell.gameObject.AddComponent<Crystal>();
+            crystal.asleepMaterial = Theme.crystalAsleep;
+            crystal.litMaterial = Theme.crystalAwake;
 
             Transform art = Shapes.Spawn(Theme.crystalPrefab, cell, "Crystal Art");
             if (art)
             {
-                Crystal.gemBody = art;
-                Crystal.renderers = new Renderer[0]; // real art keeps its own materials
+                crystal.gemBody = art;
+                crystal.renderers = new Renderer[0]; // real art keeps its own materials
             }
             else
             {
-                Shapes.Prim(PrimitiveType.Cylinder, cell, "Pedestal", new Vector3(0f, 0.25f, 0f),
-                    new Vector3(1.1f, 0.25f, 1.1f), Theme.stoneDark);
-                Shapes.Prim(PrimitiveType.Cylinder, cell, "Pedestal Top", new Vector3(0f, 0.55f, 0f),
+                Shapes.Prim(PrimitiveType.Cylinder, cell, "Pedestal", new Vector3(0f, 0.2f, 0f),
+                    new Vector3(1.1f, 0.2f, 1.1f), Theme.stoneDark);
+                Shapes.Prim(PrimitiveType.Cylinder, cell, "Pedestal Top", new Vector3(0f, 0.45f, 0f),
                     new Vector3(0.75f, 0.06f, 0.75f), Theme.stone);
-                Transform body = Shapes.Diamond(cell, "Crystal Body", new Vector3(0f, 1.4f, 0f),
+                Transform body = Shapes.Diamond(cell, "Crystal Body", new Vector3(0f, 1.25f, 0f),
                     new Vector3(0.8f, 1.4f, 0.8f), Theme.crystalAsleep);
-                Crystal.gemBody = body;
-                Crystal.renderers = new Renderer[] { body.GetComponent<MeshRenderer>() };
+                crystal.gemBody = body;
+                crystal.renderers = new Renderer[] { body.GetComponent<MeshRenderer>() };
             }
 
-            Crystal.glow = AddPointLight(cell, new Vector3(0f, 1.6f, 0f), new Color(0.5f, 0.9f, 1f), 9f, 9f);
-            Crystal.Init();
+            crystal.glow = AddPointLight(cell, new Vector3(0f, 1.6f, 0f), new Color(0.5f, 0.9f, 1f), 8f, 8f);
+            crystal.Init(c, r);
+            Crystals.Add(crystal);
+        }
+
+        void BuildPrism(Transform cell)
+        {
+            if (Shapes.Spawn(Theme.prismPrefab, cell, "Prism Art")) return;
+
+            Shapes.Prim(PrimitiveType.Cylinder, cell, "Prism Stand", new Vector3(0f, 0.3f, 0f),
+                new Vector3(0.5f, 0.3f, 0.5f), Theme.stoneDark);
+            Transform body = Shapes.Diamond(cell, "Prism Body", new Vector3(0f, BeamHeight, 0f),
+                new Vector3(0.9f, 0.9f, 0.9f), Theme.mirrorGlass);
+            body.gameObject.AddComponent<Bobber>().spin = 25f;
+        }
+
+        void BuildCrate(int c, int r)
+        {
+            // Crates are not children of a cell, because they move between cells.
+            Transform root = Shapes.Group("Crate", transform, Vector3.zero);
+            root.position = CellToWorld(c, r);
+
+            if (!Shapes.Spawn(Theme.cratePrefab, root, "Crate Art"))
+            {
+                Shapes.Prim(PrimitiveType.Cube, root, "Box", new Vector3(0f, 0.75f, 0f),
+                    new Vector3(1.45f, 1.5f, 1.45f), Theme.crate);
+                Shapes.Prim(PrimitiveType.Cube, root, "Band Low", new Vector3(0f, 0.3f, 0f),
+                    new Vector3(1.52f, 0.14f, 1.52f), Theme.wood);
+                Shapes.Prim(PrimitiveType.Cube, root, "Band High", new Vector3(0f, 1.2f, 0f),
+                    new Vector3(1.52f, 0.14f, 1.52f), Theme.wood);
+            }
+
+            var crate = root.gameObject.AddComponent<Crate>();
+            crate.Init(c, r);
+            Crates.Add(crate);
+        }
+
+        void BuildTree(Transform cell, int c, int r)
+        {
+            if (Shapes.Spawn(Theme.treePrefab, cell, "Tree Art")) return;
+
+            // A fat, leaning swamp tree with a blobby crown.
+            float height = 2.2f + Hash(c, r, 11) * 1.2f;
+            float lean = (Hash(c, r, 12) - 0.5f) * 14f;
+            Transform tree = Shapes.Group("Tree", cell, Vector3.zero);
+            tree.localRotation = Quaternion.Euler(lean, Hash(c, r, 13) * 360f, 0f);
+            Shapes.Prim(PrimitiveType.Cylinder, tree, "Trunk", new Vector3(0f, height * 0.5f, 0f),
+                new Vector3(0.55f, height * 0.5f, 0.55f), Theme.wood);
+            Shapes.Prim(PrimitiveType.Sphere, tree, "Roots", new Vector3(0f, 0.1f, 0f),
+                new Vector3(1.0f, 0.5f, 1.0f), Theme.wood);
+            Shapes.Prim(PrimitiveType.Sphere, tree, "Crown", new Vector3(0f, height + 0.5f, 0f),
+                new Vector3(2.2f, 1.6f, 2.2f), Theme.leaves);
+            Shapes.Prim(PrimitiveType.Sphere, tree, "Crown Side", new Vector3(0.8f, height + 0.1f, 0.3f),
+                new Vector3(1.3f, 1.0f, 1.3f), Theme.leaves);
+            Shapes.Prim(PrimitiveType.Sphere, tree, "Crown Back", new Vector3(-0.7f, height + 0.2f, -0.4f),
+                new Vector3(1.4f, 1.1f, 1.4f), Theme.leaves);
+        }
+
+        void BuildReeds(Transform cell, int c, int r)
+        {
+            if (Shapes.Spawn(Theme.reedsPrefab, cell, "Reeds Art")) return;
+
+            for (int i = 0; i < 5; i++)
+            {
+                float x = (Hash(c * 7 + i, r, 14) - 0.5f) * 1.2f, z = (Hash(c, r * 7 + i, 15) - 0.5f) * 1.2f;
+                float height = 0.9f + Hash(c + i, r + i, 16) * 0.9f;
+                Vector3 tilt = new Vector3((Hash(i, c, 17) - 0.5f) * 16f, 0f, (Hash(i, r, 18) - 0.5f) * 16f);
+                Transform reed = Shapes.Group("Reed", cell, new Vector3(x, WaterLevel, z));
+                reed.localRotation = Quaternion.Euler(tilt);
+                Shapes.Prim(PrimitiveType.Cylinder, reed, "Stem", new Vector3(0f, height * 0.5f, 0f),
+                    new Vector3(0.05f, height * 0.5f, 0.05f), Theme.lily, default(Vector3), false);
+                Shapes.Prim(PrimitiveType.Capsule, reed, "Head", new Vector3(0f, height, 0f),
+                    new Vector3(0.13f, 0.2f, 0.13f), Theme.wood, default(Vector3), false);
+            }
+        }
+
+        void BuildMushrooms(Transform cell, int c, int r)
+        {
+            if (Shapes.Spawn(Theme.mushroomPrefab, cell, "Mushroom Art")) return;
+
+            // A tiny mossy islet with glowing mushrooms.
+            Shapes.Prim(PrimitiveType.Sphere, cell, "Islet", new Vector3(0f, WaterLevel - 0.05f, 0f),
+                new Vector3(1.5f, 0.5f, 1.5f), Theme.leaves);
+            for (int i = 0; i < 3; i++)
+            {
+                float x = (Hash(c + i, r, 19) - 0.5f) * 0.8f, z = (Hash(c, r + i, 20) - 0.5f) * 0.8f;
+                float size = 0.5f + Hash(c + i, r + i, 21) * 0.5f;
+                Transform m = Shapes.Group("Mushroom", cell, new Vector3(x, WaterLevel + 0.15f, z));
+                Shapes.Prim(PrimitiveType.Cylinder, m, "Stalk", new Vector3(0f, 0.2f * size, 0f),
+                    new Vector3(0.12f * size, 0.2f * size, 0.12f * size), Theme.skin, default(Vector3), false);
+                Shapes.Prim(PrimitiveType.Sphere, m, "Cap", new Vector3(0f, 0.42f * size, 0f),
+                    new Vector3(0.5f * size, 0.3f * size, 0.5f * size), Theme.mushroom, default(Vector3), false);
+            }
         }
 
         void BuildGate(Transform cell, int c, int r)

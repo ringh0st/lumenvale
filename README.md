@@ -2,7 +2,7 @@
 
 A 3D light-puzzle adventure by **Rinimini Games**. Unity 6 · URP · iPhone first, Android later.
 
-Walk your hero over stone paths, turn the mirrors, bounce the beam of light to the crystal, and the gate opens.
+Walk your hero through an enchanted swamp, turn mirrors and push crates so the beam of light reaches **every crystal**.
 
 | Start of the level | Solved |
 |---|---|
@@ -19,33 +19,37 @@ Walk your hero over stone paths, turn the mirrors, bounce the beam of light to t
 5. A box says **"Lumenvale is ready"** → click OK → press **Play ▶** at the top.
 
 Nothing happened? Use the top menu: **Lumenvale → Set Up Project**.
+Colours look old after an update? **Lumenvale → Rebuild Placeholder Materials**.
 
 ## How to play (in the Unity editor)
 
-| Do this | Keyboard | Touch |
+| Do this | Keyboard / mouse | Touch |
 |---|---|---|
 | Walk | WASD / arrows | joystick, bottom-left |
 | Run | hold Shift | boot button |
-| Turn a mirror (stand next to it, it glows) | E or Space | hand button |
-| Bag | – | bag button |
-| Restart | R | – |
+| Turn a mirror (stand next to it, it glows) | E, Space, or click the mirror | hand button, or tap the mirror |
+| Push the crate | walk into it | walk into it |
+| Look around / zoom | drag / mouse wheel | drag / pinch |
+| Restart | R | Restart button |
 
-3 stars = 5 mirror turns or fewer.
+**Goal:** light all 3 crystals at once. The first crystal opens the ancient gate. 3 stars = 4 mirror turns or fewer.
+
+**Light rules:** straight lines · mirrors turn it · prisms split it three ways · crystals light up and let it pass · crates, trees, pillars, lanterns and a shut gate block it.
 
 ## The level is a picture made of letters
 
 `Assets/Lumenvale/Scripts/Core/LevelLibrary.cs` (top = north):
 
 ```
-.o.......o.      .  water        #  path         S  start
-...R.|#.#-.      *  gem          o  lily pad     X  exit
-..o...###..      ^ > v <  light source
-.|#..\*.#.o      - \ | /  mirror (as seen from above)
-..#####.*C.      C  crystal      G  gate
-R.*.o...#..      R  ruin pillar  L  lantern
-..#..*..G.o
-.^S###..X..
-o..L...oL..
+.T..r....#.T.      .  water      #  path        S  start
+..o..\*.CB.C.      *  gem        B  crate (push it)
+T..m..####L.r      o lily pad    r  reeds       m  mushrooms
+.r.o...#..m..      ^ > v <  light source
+.T...C.GL.T..      - \ | /  mirror (as seen from above)
+..o.r..*...o.      P  prism      C  crystal     G  gate
+.>...\.#..r..      R  pillar     T  tree        L  lantern
+m.S#*###..T..
+.o..L..r.o...
 ```
 
 Change a letter, press Play, and the level changes.
@@ -53,7 +57,7 @@ Change a letter, press Play, and the level changes.
 ## Swapping in real art
 
 In the Project window open `Assets/Lumenvale/Settings/LevelTheme`. It has one **prefab slot** per thing
-(path tile, mirror, crystal, gate, lantern, hero, Pal…). Drag a prefab from an art pack into a slot and press Play.
+(path tile, mirror, crystal, prism, crate, gate, tree, lantern, hero, Pal…). Drag a prefab from an art pack into a slot and press Play.
 Empty slot = placeholder shape. A prefab should be about one tile wide (2 units), stand on y = 0, face +Z.
 
 ## Where things are

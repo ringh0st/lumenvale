@@ -20,22 +20,22 @@ namespace Lumenvale
 
         public void Show(BeamResult beam)
         {
-            activeSegments = beam.points.Count - 1;
+            activeSegments = beam.segments.Count;
 
             for (int i = 0; i < activeSegments; i++)
             {
                 if (i >= cores.Count) AddSegment();
 
-                Vector3 a = ToWorld(beam.points[i]);
-                Vector3 b = ToWorld(beam.points[i + 1]);
+                BeamSegment segment = beam.segments[i];
+                Vector3 a = ToWorld(segment.from);
+                Vector3 b = ToWorld(segment.to);
                 Stretch(cores[i], a, b, coreWidth);
                 Stretch(halos[i], a, b, haloWidth);
 
-                // The last spark is bigger when the light is doing something useful there.
-                bool last = i == activeSegments - 1;
+                // A spark where the light lands on something.
                 sparks[i].position = b;
-                sparks[i].gameObject.SetActive(!(last && beam.end == BeamEnd.OffGrid));
-                sparks[i].localScale = Vector3.one * (last && beam.crystalLit ? sparkSize * 1.8f : sparkSize);
+                sparks[i].localScale = Vector3.one * sparkSize;
+                sparks[i].gameObject.SetActive(!segment.fliesAway);
             }
 
             for (int i = activeSegments; i < cores.Count; i++)

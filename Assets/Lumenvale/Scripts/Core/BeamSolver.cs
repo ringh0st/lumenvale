@@ -2,27 +2,42 @@ using System.Collections.Generic;
 
 namespace Lumenvale
 {
-    public enum BeamEnd { OffGrid, Blocked, Crystal, Loop }
-
-    /// <summary>A corner or end of the beam, in grid units (may sit between cells).</summary>
+    /// <summary>A point on the beam, in grid units (may sit between cells).</summary>
     public struct BeamPoint
     {
         public float col, row;
         public BeamPoint(float col, float row) { this.col = col; this.row = row; }
     }
 
-    public sealed class BeamResult
+    /// <summary>One straight piece of light.</summary>
+    public struct BeamSegment
     {
-        public readonly List<BeamPoint> points = new List<BeamPoint>();
-        /// <summary>Cell indices (LevelGrid.CellIndex) of every mirror the beam bounces off.</summary>
-        public readonly List<int> mirrorsHit = new List<int>();
-        public BeamEnd end;
-        public bool crystalLit;
+        public BeamPoint from, to;
+        /// <summary>True when this piece flies off the edge of the level instead of hitting something.</summary>
+        public bool fliesAway;
     }
 
-    /// <summary>Follows the light from the source, cell by cell, bouncing off mirrors.</summary>
+    public sealed class BeamResult
+    {
+        public readonly List<BeamSegment> segments = new List<BeamSegment>();
+        /// <summary>Cell indices (LevelGrid.CellIndex) of every mirror the light bounces off.</summary>
+        public readonly List<int> mirrorsHit = new List<int>();
+        /// <summary>Cell indices of every crystal the light touches.</summary>
+        public readonly List<int> crystalsLit = new List<int>();
+    }
+
+    /// <summary>
+    /// The light rules:
+    ///  - light travels in straight lines, cell by cell
+    ///  - a mirror turns it (or stops it, when hit edge-on)
+    ///  - a prism lets it through AND sends a beam out of each side
+    ///  - a crystal lights up and lets the light pass through
+    ///  - everything else solid (crate, pillar, tree, lantern, shut gate) stops it
+    /// </summary>
     public static class BeamSolver
     {
+        struct Start { public int col, row; public Dir dir; }
+
         /// <summary>
         /// What a two-sided mirror does to light travelling in a direction.
         /// Returns false when the light hits the mirror edge-on and stops.
@@ -58,74 +73,80 @@ namespace Lumenvale
         public static BeamResult Trace(LevelGrid grid)
         {
             var result = new BeamResult();
-            int c = grid.EmitterCol, r = grid.EmitterRow;
-            Dir d = grid.EmitterDir;
-            result.points.Add(new BeamPoint(c, r));
+            var todo = new Queue<Start>();
+            var seen = new HashSet<int>(); // beams already followed, so loops end
 
-            var seen = new HashSet<int>();
+            Enqueue(grid, todo, seen, grid.EmitterCol, grid.EmitterRow, grid.EmitterDir);
+            while (todo.Count > 0) Follow(grid, todo.Dequeue(), result, todo, seen);
+            return result;
+        }
+
+        static void Enqueue(LevelGrid grid, Queue<Start> todo, HashSet<int> seen, int c, int r, Dir d)
+        {
+            if (seen.Add(grid.CellIndex(c, r) * 4 + (int)d)) todo.Enqueue(new Start { col = c, row = r, dir = d });
+        }
+
+        static void Follow(LevelGrid grid, Start start, BeamResult result, Queue<Start> todo, HashSet<int> seen)
+        {
+            int c = start.col, r = start.row;
+            int dc = DirUtil.Dc(start.dir), dr = DirUtil.Dr(start.dir);
+            var segment = new BeamSegment { from = new BeamPoint(c, r) };
 
             while (true)
             {
-                int dc = DirUtil.Dc(d), dr = DirUtil.Dr(d);
                 c += dc;
                 r += dr;
 
                 if (!grid.InBounds(c, r))
                 {
-                    // Fly a little past the edge of the level, then fade out.
-                    result.points.Add(new BeamPoint(c + dc, r + dr));
-                    result.end = BeamEnd.OffGrid;
-                    return result;
+                    segment.to = new BeamPoint(c + dc, r + dr); // a little past the edge
+                    segment.fliesAway = true;
+                    break;
                 }
 
-                switch (grid.Kind(c, r))
+                if (grid.HasCrate(c, r))
                 {
-                    case CellKind.Mirror:
-                    {
-                        result.points.Add(new BeamPoint(c, r));
-                        int index = grid.CellIndex(c, r);
-                        if (!result.mirrorsHit.Contains(index)) result.mirrorsHit.Add(index);
+                    segment.to = new BeamPoint(c - dc * 0.4f, r - dr * 0.4f);
+                    break;
+                }
 
-                        Dir next;
-                        if (!Reflect(grid.MirrorState(c, r), d, out next))
-                        {
-                            result.end = BeamEnd.Blocked;
-                            return result;
-                        }
+                CellKind kind = grid.Kind(c, r);
+                int index = grid.CellIndex(c, r);
 
-                        // Same mirror, same direction twice = the light is going round in circles.
-                        if (!seen.Add(index * 4 + (int)next))
-                        {
-                            result.end = BeamEnd.Loop;
-                            return result;
-                        }
-                        d = next;
-                        break;
-                    }
+                if (kind == CellKind.Crystal)
+                {
+                    if (!result.crystalsLit.Contains(index)) result.crystalsLit.Add(index);
+                    continue; // light shines on through
+                }
 
-                    case CellKind.Crystal:
-                        result.points.Add(new BeamPoint(c - dc * 0.15f, r - dr * 0.15f));
-                        result.crystalLit = true;
-                        result.end = BeamEnd.Crystal;
-                        return result;
+                if (kind == CellKind.Mirror)
+                {
+                    segment.to = new BeamPoint(c, r);
+                    if (!result.mirrorsHit.Contains(index)) result.mirrorsHit.Add(index);
+                    Dir next;
+                    if (Reflect(grid.MirrorState(c, r), start.dir, out next)) Enqueue(grid, todo, seen, c, r, next);
+                    break;
+                }
 
-                    case CellKind.Emitter:
-                    case CellKind.Pillar:
-                    case CellKind.Lantern:
-                        result.points.Add(new BeamPoint(c - dc * 0.35f, r - dr * 0.35f));
-                        result.end = BeamEnd.Blocked;
-                        return result;
+                if (kind == CellKind.Prism)
+                {
+                    segment.to = new BeamPoint(c, r);
+                    Enqueue(grid, todo, seen, c, r, start.dir);
+                    Enqueue(grid, todo, seen, c, r, (Dir)(((int)start.dir + 1) % 4));
+                    Enqueue(grid, todo, seen, c, r, (Dir)(((int)start.dir + 3) % 4));
+                    break;
+                }
 
-                    case CellKind.Gate:
-                        if (!grid.GateOpen)
-                        {
-                            result.points.Add(new BeamPoint(c - dc * 0.1f, r - dr * 0.1f));
-                            result.end = BeamEnd.Blocked;
-                            return result;
-                        }
-                        break;
+                bool solid = kind == CellKind.Emitter || kind == CellKind.Pillar || kind == CellKind.Tree
+                    || kind == CellKind.Lantern || (kind == CellKind.Gate && !grid.GateOpen);
+                if (solid)
+                {
+                    segment.to = new BeamPoint(c - dc * 0.35f, r - dr * 0.35f);
+                    break;
                 }
             }
+
+            result.segments.Add(segment);
         }
     }
 }

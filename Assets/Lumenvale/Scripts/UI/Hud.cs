@@ -26,11 +26,14 @@ namespace Lumenvale
         readonly Text[] taskLabels = new Text[3];
         readonly Image[] hearts = new Image[3];
         Text gemText, coinText, turnText, bannerText, bagText;
+
+        /// <summary>Catches taps and drags on the game world (behind all the buttons).</summary>
+        public TouchSurface Surface { get; private set; }
         Image useButtonFill;
-        GameObject bagPanel, winPanel;
+        GameObject bagPanel;
         float bannerUntil;
 
-        public static Hud Create(Transform parent, Action onBag)
+        public static Hud Create(Transform parent, Action onBag, Action onRestart)
         {
             var go = new GameObject("HUD", typeof(RectTransform));
             go.transform.SetParent(parent, false);
@@ -48,19 +51,21 @@ namespace Lumenvale
             go.AddComponent<GraphicRaycaster>();
 
             var hud = go.AddComponent<Hud>();
-            hud.Build(onBag);
+            hud.Build(onBag, onRestart);
             return hud;
         }
 
         // ------------------------------------------------------------------ updates from the game
 
-        public void SetTasks(bool guideTheLight, bool turnTheMirrors, bool wakeTheCrystal)
+        /// <summary>Up to three goals, each with a tick when done.</summary>
+        public void SetTasks(string[] labels, bool[] done)
         {
-            bool[] done = { guideTheLight, turnTheMirrors, wakeTheCrystal };
-            for (int i = 0; i < 3; i++)
+            for (int i = 0; i < taskLabels.Length; i++)
             {
-                taskMarks[i].enabled = done[i];
-                taskLabels[i].color = done[i] ? Dim : Cream;
+                bool used = i < labels.Length;
+                taskLabels[i].text = used ? labels[i] : "";
+                taskLabels[i].color = used && done[i] ? Dim : Cream;
+                taskMarks[i].enabled = used && done[i];
             }
         }
 
@@ -99,7 +104,6 @@ namespace Lumenvale
 
             RectTransform panel = Box("Win Panel", root, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(820f, 600f), Panel);
             panel.GetComponent<Image>().color = new Color(0.07f, 0.09f, 0.17f, 0.9f);
-            winPanel = panel.gameObject;
 
             Label("Title", panel, new Vector2(0.5f, 1f), new Vector2(0f, -80f), new Vector2(760f, 90f),
                 "Level complete!", 64, TextAnchor.MiddleCenter, Cream);
@@ -128,9 +132,18 @@ namespace Lumenvale
 
         // ------------------------------------------------------------------ building
 
-        void Build(Action onBag)
+        void Build(Action onBag, Action onRestart)
         {
             font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+
+            // First (= at the back): the invisible sheet that catches touches on the world.
+            Image sheet = Icon("Touch Surface", transform, Vector2.zero, Vector2.zero, Vector2.zero, null, new Color(0f, 0f, 0f, 0f));
+            sheet.rectTransform.anchorMin = Vector2.zero;
+            sheet.rectTransform.anchorMax = Vector2.one;
+            sheet.rectTransform.offsetMin = Vector2.zero;
+            sheet.rectTransform.offsetMax = Vector2.zero;
+            sheet.raycastTarget = true;
+            Surface = sheet.gameObject.AddComponent<TouchSurface>();
 
             // Everything sits inside the "safe" part of the screen (away from the notch).
             root = Rect("Safe Area", transform, Vector2.zero, Vector2.zero, Vector2.zero);
@@ -146,32 +159,35 @@ namespace Lumenvale
             BuildButtons(onBag);
             BuildBag();
 
-            bannerText = Label("Banner", root, new Vector2(0.5f, 1f), new Vector2(0f, -210f), new Vector2(1200f, 90f),
+            RectTransform restart = Box("Restart Button", root, new Vector2(0.5f, 1f), new Vector2(0f, -72f), new Vector2(210f, 72f), Panel);
+            Label("Text", restart, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(210f, 72f), "Restart", 32, TextAnchor.MiddleCenter, Cream);
+            restart.gameObject.AddComponent<HoldButton>().onPress = onRestart;
+
+            bannerText = Label("Banner", root, new Vector2(0.5f, 1f), new Vector2(0f, -230f), new Vector2(1200f, 90f),
                 "", 54, TextAnchor.MiddleCenter, Cream);
             bannerText.gameObject.SetActive(false);
 
             if (!Application.isMobilePlatform)
             {
-                Label("Keyboard Help", root, new Vector2(0.5f, 0f), new Vector2(0f, 36f), new Vector2(1000f, 40f),
-                    "Keyboard:  WASD / arrows = walk   Shift = run   E = turn mirror   R = restart",
+                Label("Keyboard Help", root, new Vector2(0.5f, 0f), new Vector2(0f, 36f), new Vector2(1500f, 40f),
+                    "Keyboard:  WASD / arrows = walk   Shift = run   E = turn mirror   R = restart      Mouse:  click a mirror, drag = look around, wheel = zoom",
                     24, TextAnchor.MiddleCenter, Dim);
             }
         }
 
         void BuildTasks()
         {
-            RectTransform panel = Box("Tasks", root, new Vector2(0f, 1f), new Vector2(36f, -36f), new Vector2(430f, 232f), Panel);
+            RectTransform panel = Box("Tasks", root, new Vector2(0f, 1f), new Vector2(36f, -36f), new Vector2(500f, 232f), Panel);
             panel.pivot = new Vector2(0f, 1f);
             panel.anchoredPosition = new Vector2(36f, -36f);
 
-            string[] names = { "Guide the light", "Turn the mirrors", "Wake the crystal" };
             for (int i = 0; i < 3; i++)
             {
                 float y = -50f - i * 66f;
                 Icon("Circle " + i, panel, new Vector2(0f, 1f), new Vector2(52f, y), new Vector2(44f, 44f), UiSprites.Ring, Cream);
                 taskMarks[i] = Icon("Check " + i, panel, new Vector2(0f, 1f), new Vector2(54f, y + 3f), new Vector2(40f, 40f), UiSprites.Check, Gold);
-                taskLabels[i] = Label("Task " + i, panel, new Vector2(0f, 1f), new Vector2(245f, y), new Vector2(310f, 60f),
-                    names[i], 36, TextAnchor.MiddleLeft, Cream);
+                taskLabels[i] = Label("Task " + i, panel, new Vector2(0f, 1f), new Vector2(280f, y), new Vector2(380f, 60f),
+                    "", 34, TextAnchor.MiddleLeft, Cream);
             }
         }
 

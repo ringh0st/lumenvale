@@ -14,12 +14,16 @@ namespace Lumenvale
     {
         [Header("Prefabs (leave empty to use placeholder shapes)")]
         public GameObject pathTilePrefab;
-        public GameObject exitTilePrefab;
         public GameObject mirrorPrefab;
         public GameObject emitterPrefab;
         public GameObject crystalPrefab;
+        public GameObject prismPrefab;
+        public GameObject cratePrefab;
         public GameObject gatePrefab;
         public GameObject pillarPrefab;
+        public GameObject treePrefab;
+        public GameObject reedsPrefab;
+        public GameObject mushroomPrefab;
         public GameObject lanternPrefab;
         public GameObject lilyPadPrefab;
         public GameObject gemPrefab;
@@ -41,7 +45,9 @@ namespace Lumenvale
         public Material lily;
         public Material lilyFlower;
         public Material gem;
-        public Material exitGlow;
+        public Material crate;
+        public Material leaves;
+        public Material mushroom;
         public Material highlight;
         public Material hero;
         public Material heroAccent;
@@ -53,10 +59,10 @@ namespace Lumenvale
         /// <summary>Fills every empty material slot with a simple coloured material.</summary>
         public void FillMissingMaterials()
         {
-            if (!stone) stone = Lit("Stone", new Color(0.78f, 0.74f, 0.66f), 0.15f);
-            if (!stoneDark) stoneDark = Lit("StoneDark", new Color(0.36f, 0.38f, 0.44f), 0.1f);
+            if (!stone) stone = Lit("Stone", new Color(0.66f, 0.72f, 0.58f), 0.15f);
+            if (!stoneDark) stoneDark = Lit("StoneDark", new Color(0.27f, 0.34f, 0.31f), 0.1f);
             if (!water) water = Water();
-            if (!wood) wood = Lit("Wood", new Color(0.55f, 0.36f, 0.22f), 0.2f);
+            if (!wood) wood = Lit("Wood", new Color(0.42f, 0.29f, 0.22f), 0.2f);
             if (!mirrorGlass) mirrorGlass = Lit("MirrorGlass", new Color(0.75f, 0.92f, 1f), 0.95f, 0.9f, new Color(0.10f, 0.16f, 0.20f));
             if (!metal) metal = Lit("Metal", new Color(0.95f, 0.76f, 0.35f), 0.7f, 0.8f);
             if (!crystalAsleep) crystalAsleep = Lit("CrystalAsleep", new Color(0.45f, 0.50f, 0.68f), 0.85f, 0.1f, new Color(0.03f, 0.04f, 0.08f));
@@ -67,7 +73,9 @@ namespace Lumenvale
             if (!lily) lily = Lit("Lily", new Color(0.33f, 0.66f, 0.38f), 0.35f);
             if (!lilyFlower) lilyFlower = Lit("LilyFlower", new Color(1f, 0.66f, 0.80f), 0.4f, 0f, new Color(0.5f, 0.2f, 0.3f));
             if (!gem) gem = Lit("Gem", new Color(1f, 0.45f, 0.75f), 0.9f, 0.1f, new Color(1.5f, 0.35f, 0.9f));
-            if (!exitGlow) exitGlow = Glow("ExitGlow", new Color(0.5f, 1.2f, 0.8f), 1.2f);
+            if (!crate) crate = Lit("Crate", new Color(0.80f, 0.58f, 0.34f), 0.2f);
+            if (!leaves) leaves = Lit("Leaves", new Color(0.20f, 0.46f, 0.36f), 0.25f);
+            if (!mushroom) mushroom = Lit("Mushroom", new Color(0.55f, 0.95f, 1f), 0.5f, 0f, new Color(0.5f, 1.8f, 2.2f));
             if (!highlight) highlight = Glow("Highlight", new Color(1.4f, 1.1f, 0.4f), 0f);
             if (!hero) hero = Lit("Hero", new Color(0.30f, 0.52f, 0.86f), 0.3f);
             if (!heroAccent) heroAccent = Lit("HeroAccent", new Color(0.96f, 0.42f, 0.34f), 0.3f);
@@ -119,8 +127,14 @@ namespace Lumenvale
         static Material Water()
         {
             Shader shader = Shader.Find("Lumenvale/Water");
-            if (!shader) return Lit("Water", new Color(0.10f, 0.32f, 0.45f), 0.9f);
-            return new Material(shader) { name = "Water" };
+            if (!shader) return Lit("Water", new Color(0.06f, 0.26f, 0.22f), 0.9f);
+            var m = new Material(shader) { name = "Water" };
+            // Murky green swamp water with soft golden-green glints.
+            m.SetColor("_DeepColor", new Color(0.03f, 0.13f, 0.13f));
+            m.SetColor("_ShallowColor", new Color(0.09f, 0.34f, 0.26f));
+            m.SetColor("_SparkleColor", new Color(0.55f, 0.80f, 0.45f));
+            m.SetColor("_HorizonColor", SceneLook.Sky);
+            return m;
         }
     }
 }

@@ -5,8 +5,10 @@ namespace Lumenvale
 {
     /// <summary>
     /// The conductor. When you press Play it builds the level, hero, Pal, camera and
-    /// controls, then watches the rules: mirrors turned, light traced, crystal woken,
-    /// gate opened, gems collected, level finished.
+    /// controls, then watches the rules: mirrors turned, crates pushed, light traced,
+    /// crystals lit, gate opened, gems collected, level finished.
+    ///
+    /// GOAL OF EVERY LEVEL: all crystals lit at the same time.
     /// </summary>
     public sealed class GameManager : MonoBehaviour
     {
@@ -19,7 +21,7 @@ namespace Lumenvale
         public int levelIndex;
         [Tooltip("How close the hero must be to a mirror to turn it.")]
         public float useRange = 2.4f;
-        public int fireflyCount = 36;
+        public int fireflyCount = 48;
 
         LevelTheme activeTheme;
         LevelGrid grid;
@@ -31,8 +33,9 @@ namespace Lumenvale
         Transform world;
         Mirror nearestMirror;
 
-        int hearts, gems, coins, turns;
-        bool taskGuide, taskTurn, taskWake, won;
+        int hearts, gems, coins, turns, crystalsLit;
+        bool taskGuide, taskGate, won;
+        float winAt = -1f;
 
         void Awake()
         {
@@ -77,7 +80,7 @@ namespace Lumenvale
             }
         }
 
-        /// <summary>Builds the level from scratch. Also used for "Play again".</summary>
+        /// <summary>Builds the level from scratch. Also used for "Restart" and "Play again".</summary>
         public void StartLevel()
         {
             if (world) Destroy(world.gameObject);
@@ -96,9 +99,13 @@ namespace Lumenvale
 
             hero = HeroController.Create(level, world);
             hero.viewCamera = viewCamera.transform;
+            hero.CratePushed = RefreshBeam;
             PalFollower.Create(level, world, hero.transform);
 
-            hud = Hud.Create(world, () => hud.ToggleBag());
+            hud = Hud.Create(world, () => hud.ToggleBag(), StartLevel);
+            hud.Surface.onTap = OnWorldTap;
+            hud.Surface.onOrbit = cameraRig.Orbit;
+            hud.Surface.onZoom = cameraRig.Zoom;
 
             cameraRig.target = hero.transform;
             cameraRig.Snap();
@@ -106,12 +113,13 @@ namespace Lumenvale
             hearts = 3;
             gems = 0;
             turns = 0;
+            crystalsLit = 0;
             coins = PlayerPrefs.GetInt(CoinsKey, 0);
-            taskGuide = taskTurn = taskWake = won = false;
+            taskGuide = taskGate = won = false;
+            winAt = -1f;
             nearestMirror = null;
 
             RefreshBeam();
-            RefreshHud();
             hud.ShowBanner(grid.Name, 3f);
         }
 
@@ -124,37 +132,39 @@ namespace Lumenvale
             }
             if (won) return;
 
-            bool crystalAwake = level.Crystal && level.Crystal.IsAwake;
+            // A short pause after the last crystal lights up, so the player sees it happen.
+            if (winAt > 0f)
+            {
+                if (Time.time >= winAt) Win();
+                return;
+            }
 
-            // The gate only lets the hero through once its bars are fully down.
-            if (level.Gate && level.Gate.IsFullyOpen) grid.GateOpen = true;
+            // The gate only lets the hero (and the light) through once its bars are fully down.
+            if (level.Gate && level.Gate.IsFullyOpen && !grid.GateOpen)
+            {
+                grid.GateOpen = true;
+                RefreshBeam();
+            }
 
-            UpdateNearestMirror(crystalAwake);
-
+            UpdateNearestMirror();
             if (GameInput.ConsumeUse() && nearestMirror) TurnMirror(nearestMirror);
-
             CollectGems();
-
-            int col, row;
-            level.WorldToCell(hero.transform.position, out col, out row);
-            if (grid.Kind(col, row) == CellKind.Exit) Win();
         }
 
-        void UpdateNearestMirror(bool locked)
+        // ------------------------------------------------------------------ mirrors
+
+        void UpdateNearestMirror()
         {
             Mirror best = null;
-            if (!locked)
+            float bestDistance = useRange;
+            Vector3 heroPosition = hero.transform.position;
+            foreach (Mirror mirror in level.Mirrors)
             {
-                float bestDistance = useRange;
-                Vector3 heroPosition = hero.transform.position;
-                foreach (Mirror mirror in level.Mirrors)
+                float distance = Vector3.Distance(heroPosition, mirror.transform.position);
+                if (distance < bestDistance)
                 {
-                    float distance = Vector3.Distance(heroPosition, mirror.transform.position);
-                    if (distance < bestDistance)
-                    {
-                        bestDistance = distance;
-                        best = mirror;
-                    }
+                    bestDistance = distance;
+                    best = mirror;
                 }
             }
 
@@ -165,32 +175,75 @@ namespace Lumenvale
             hud.SetUseAvailable(nearestMirror);
         }
 
+        /// <summary>The player tapped the game world: was it on a mirror?</summary>
+        void OnWorldTap(Vector2 screenPosition)
+        {
+            if (won || winAt > 0f) return;
+
+            Mirror tapped = null;
+            float best = Screen.height * 0.11f; // how close to the mirror the finger must land
+            foreach (Mirror mirror in level.Mirrors)
+            {
+                Vector3 onScreen = viewCamera.WorldToScreenPoint(mirror.transform.position + Vector3.up * 1.1f);
+                if (onScreen.z <= 0f) continue;
+                float distance = Vector2.Distance(screenPosition, new Vector2(onScreen.x, onScreen.y));
+                if (distance < best)
+                {
+                    best = distance;
+                    tapped = mirror;
+                }
+            }
+            if (!tapped) return;
+
+            if (Vector3.Distance(hero.transform.position, tapped.transform.position) <= useRange) TurnMirror(tapped);
+            else hud.ShowBanner("Walk closer to the mirror", 2f);
+        }
+
         void TurnMirror(Mirror mirror)
         {
             int state = grid.TurnMirror(mirror.col, mirror.row);
             mirror.TurnTo(state);
             turns++;
-            taskTurn = true;
             RefreshBeam();
-            RefreshHud();
         }
 
+        // ------------------------------------------------------------------ light
+
+        /// <summary>Works out where the light goes now, and what that changes.</summary>
         void RefreshBeam()
         {
             BeamResult result = BeamSolver.Trace(grid);
             beam.Show(result);
 
-            if (result.mirrorsHit.Count >= Mathf.Min(2, level.Mirrors.Count)) taskGuide = true;
+            foreach (Crystal crystal in level.Crystals)
+                crystal.SetLit(result.crystalsLit.Contains(grid.CellIndex(crystal.col, crystal.row)));
 
-            if (result.crystalLit && level.Crystal && !level.Crystal.IsAwake)
+            int before = crystalsLit;
+            crystalsLit = result.crystalsLit.Count;
+            if (result.mirrorsHit.Count > 0 && turns > 0) taskGuide = true;
+
+            if (level.Gate && !level.Gate.IsOpen && crystalsLit >= grid.GateOpensAtCrystals)
             {
-                level.Crystal.Wake();
-                if (level.Gate) level.Gate.Open();
-                taskGuide = true;
-                taskWake = true;
-                hud.ShowBanner("The crystal is awake!  The gate is opening...", 4f);
+                level.Gate.Open();
+                taskGate = true;
+                hud.ShowBanner("The ancient gate is opening...", 3.5f);
             }
+            else if (crystalsLit > before && crystalsLit < grid.CrystalCount)
+            {
+                hud.ShowBanner("A crystal lights up!  " + crystalsLit + " of " + grid.CrystalCount, 2.5f);
+            }
+
+            if (grid.CrystalCount > 0 && crystalsLit == grid.CrystalCount && winAt < 0f)
+            {
+                winAt = Time.time + 1.6f;
+                hero.canMove = false;
+                hud.ShowBanner("All the crystals are shining!", 2f);
+            }
+
+            RefreshHud();
         }
+
+        // ------------------------------------------------------------------ gems, winning, HUD
 
         void CollectGems()
         {
@@ -203,6 +256,7 @@ namespace Lumenvale
                 if (to.sqrMagnitude > 0.8f * 0.8f) continue;
 
                 gem.Collect();
+                grid.TakeGem(gem.col, gem.row);
                 gems++;
                 RefreshHud();
             }
@@ -211,7 +265,6 @@ namespace Lumenvale
         void Win()
         {
             won = true;
-            hero.canMove = false;
 
             int stars = turns <= grid.ParTurns ? 3 : turns <= grid.ParTurns + 4 ? 2 : 1;
             int earned = stars * 10 + gems * 5;
@@ -225,7 +278,10 @@ namespace Lumenvale
 
         void RefreshHud()
         {
-            hud.SetTasks(taskGuide, taskTurn, taskWake);
+            bool all = crystalsLit == grid.CrystalCount;
+            hud.SetTasks(
+                new[] { "Guide the light", "Open the gate", "Light all crystals " + crystalsLit + "/" + grid.CrystalCount },
+                new[] { taskGuide, taskGate || !level.Gate, all });
             hud.SetCounts(hearts, gems, level.Gems.Count, coins, turns, grid.ParTurns);
         }
     }

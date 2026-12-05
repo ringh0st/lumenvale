@@ -5,12 +5,12 @@ using UnityEngine.Rendering.Universal;
 namespace Lumenvale
 {
     /// <summary>
-    /// The mood of the scene in one place: dusk sky, warm sun, mist, and the glow (bloom).
+    /// The mood of the scene in one place: swamp dusk, warm golden sun, mist, and the glow (bloom).
     /// Change the numbers here to change how the whole game feels.
     /// </summary>
     public static class SceneLook
     {
-        public static readonly Color Sky = new Color(0.05f, 0.08f, 0.16f);
+        public static readonly Color Sky = new Color(0.04f, 0.10f, 0.11f);
 
         public static void ApplyEnvironment()
         {
@@ -21,9 +21,9 @@ namespace Lumenvale
             RenderSettings.fogEndDistance = 80f;
 
             RenderSettings.ambientMode = AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = new Color(0.34f, 0.38f, 0.62f);
-            RenderSettings.ambientEquatorColor = new Color(0.30f, 0.26f, 0.40f);
-            RenderSettings.ambientGroundColor = new Color(0.10f, 0.13f, 0.22f);
+            RenderSettings.ambientSkyColor = new Color(0.30f, 0.46f, 0.50f);
+            RenderSettings.ambientEquatorColor = new Color(0.24f, 0.30f, 0.30f);
+            RenderSettings.ambientGroundColor = new Color(0.08f, 0.16f, 0.14f);
         }
 
         public static void SetUpCamera(Camera camera)

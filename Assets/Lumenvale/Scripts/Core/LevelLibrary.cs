@@ -10,19 +10,20 @@ namespace Lumenvale
         {
             new LevelDefinition
             {
-                name = "The Sleeping Crystal",
-                parTurns = 5,
+                name = "The Enchanted Swamp",
+                parTurns = 4,
+                gateOpensAtCrystals = 1,
                 rows = new[]
                 {
-                    @".o.......o.",
-                    @"...R.|#.#-.",
-                    @"..o...###..",
-                    @".|#..\*.#.o",
-                    @"..#####.*C.",
-                    @"R.*.o...#..",
-                    @"..#..*..G.o",
-                    @".^S###..X..",
-                    @"o..L...oL..",
+                    @".T..r....#.T.",
+                    @"..o..\*.CB.C.",
+                    @"T..m..####L.r",
+                    @".r.o...#..m..",
+                    @".T...C.GL.T..",
+                    @"..o.r..*...o.",
+                    @".>...\.#..r..",
+                    @"m.S#*###..T..",
+                    @".o..L..r.o...",
                 },
             },
         };

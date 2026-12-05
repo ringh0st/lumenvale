@@ -4,7 +4,7 @@ namespace Lumenvale
 {
     /// <summary>
     /// Walks the hero around the stone paths. There is no physics: the hero simply
-    /// may not step onto a cell the level says is not walkable (water, mirrors, a shut gate).
+    /// may not step onto a cell the level says is not walkable (water, mirrors, crates, a shut gate).
     /// </summary>
     public sealed class HeroController : MonoBehaviour
     {
@@ -18,9 +18,13 @@ namespace Lumenvale
         public bool canMove = true;
 
         public bool IsMoving { get; private set; }
+        /// <summary>Called after the hero pushes (or tries to push) a crate.</summary>
+        public System.Action CratePushed;
+
+        public float pushDelay = 0.3f; // lean on a crate this long before it moves
 
         LevelView level;
-        float stepPhase;
+        float stepPhase, pushTimer;
 
         public static HeroController Create(LevelView level, Transform parent)
         {
@@ -73,9 +77,11 @@ namespace Lumenvale
                 transform.rotation = Quaternion.RotateTowards(transform.rotation, face, turnSpeed * Time.deltaTime);
 
                 stepPhase += Time.deltaTime * speed * 2.6f;
+                TryPush(wish.normalized);
             }
             else
             {
+                pushTimer = 0f;
                 // Settle back onto both feet.
                 stepPhase = Mathf.MoveTowards(stepPhase % Mathf.PI, 0f, Time.deltaTime * 8f);
             }
@@ -87,6 +93,38 @@ namespace Lumenvale
                 visual.localPosition = new Vector3(0f, hop, 0f);
                 visual.localScale = new Vector3(1f - breathe, 1f + breathe, 1f - breathe);
             }
+        }
+
+        /// <summary>Walking into a crate for a moment pushes it one tile away from the hero.</summary>
+        void TryPush(Vector3 heading)
+        {
+            int col, row;
+            level.WorldToCell(transform.position, out col, out row);
+
+            for (int i = 0; i < 4; i++)
+            {
+                Dir dir = (Dir)i;
+                int crateCol = col + DirUtil.Dc(dir), crateRow = row + DirUtil.Dr(dir);
+                if (!level.Grid.HasCrate(crateCol, crateRow)) continue;
+
+                // Are we walking towards it, and standing right against it?
+                Vector3 toCrate = LevelView.DirToVector(dir);
+                Vector3 offset = level.CellToWorld(crateCol, crateRow) - transform.position;
+                float along = Vector3.Dot(offset, toCrate);
+                float sideways = (offset - toCrate * along).magnitude;
+                if (Vector3.Dot(heading, toCrate) < 0.5f || along > LevelView.CellSize * 0.5f + radius + 0.2f || sideways > 0.75f)
+                    continue;
+
+                pushTimer += Time.deltaTime;
+                if (pushTimer >= pushDelay)
+                {
+                    pushTimer = 0f;
+                    level.TryPushCrate(crateCol, crateRow, dir);
+                    if (CratePushed != null) CratePushed();
+                }
+                return;
+            }
+            pushTimer = 0f;
         }
 
         Vector3 CameraRelative(Vector2 input)
