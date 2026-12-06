@@ -41,7 +41,7 @@ Colours look old after an update? **Lumenvale → Rebuild Placeholder Materials*
 `Assets/Lumenvale/Scripts/Core/LevelLibrary.cs` (top = north):
 
 ```
-.T..r....#.T.      .  water      #  path        S  start
+.T..r....#.T.      .  water      #  road        S  start
 ..o..\*.CB.C.      *  gem        B  crate (push it)
 T..m..####L.r      o lily pad    r  reeds       m  mushrooms
 .r.o...#..m..      ^ > v <  light source
@@ -52,7 +52,7 @@ m.S#*###..T..
 .o..L..r.o...
 ```
 
-Change a letter, press Play, and the level changes.
+Change a letter, press Play, and the level changes. The `#` letters only say where the road goes: the game joins them into one smooth, curving road on a mossy bank (no square tiles).
 
 ## Swapping in real art
 

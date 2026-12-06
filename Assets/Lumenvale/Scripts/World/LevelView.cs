@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -13,6 +14,8 @@ namespace Lumenvale
         public const float CellSize = 2f;      // one tile is 2 x 2 units
         public const float BeamHeight = 1.15f; // how high the light travels above the tiles
         public const float WaterLevel = -0.5f;
+        public const float RoadHalfWidth = 0.8f;   // the road is 1.6 units wide
+        public const float BankHalfWidth = 1.25f;  // the mossy ground it lies on is wider
 
         public LevelGrid Grid { get; private set; }
         public LevelTheme Theme { get; private set; }
@@ -38,21 +41,86 @@ namespace Lumenvale
             row = Mathf.RoundToInt((Grid.Height - 1) * 0.5f - local.z / CellSize);
         }
 
-        public bool IsWalkable(Vector3 world)
+        // ------------------------------------------------------------------ the road as a smooth shape
+
+        /// <summary>
+        /// How far is this spot from the middle line of the road network made by the given cells?
+        /// The network joins the centres of neighbouring cells, so it bends round corners
+        /// like a road instead of following the square cells.
+        /// </summary>
+        float NetworkDistance(Vector3 local, Func<int, int, bool> has)
         {
-            int c, r;
-            WorldToCell(world, out c, out r);
-            return Grid.IsWalkable(c, r);
+            const float blend = 0.14f; // rounds off the inside of corners
+            int c0 = Mathf.RoundToInt(local.x / CellSize + (Grid.Width - 1) * 0.5f);
+            int r0 = Mathf.RoundToInt((Grid.Height - 1) * 0.5f - local.z / CellSize);
+            var p = new Vector2(local.x, local.z);
+
+            float sum = 0f;
+            for (int r = r0 - 1; r <= r0 + 1; r++)
+            {
+                for (int c = c0 - 1; c <= c0 + 1; c++)
+                {
+                    if (!has(c, r)) continue;
+                    Vector2 a = CellCentre(c, r);
+                    bool east = has(c + 1, r), south = has(c, r + 1);
+
+                    if (east) sum += Mathf.Exp(-SegmentDistance(p, a, CellCentre(c + 1, r)) / blend);
+                    if (south) sum += Mathf.Exp(-SegmentDistance(p, a, CellCentre(c, r + 1)) / blend);
+                    if (!east && !south && !has(c - 1, r) && !has(c, r - 1))
+                        sum += Mathf.Exp(-Vector2.Distance(p, a) / blend); // a cell all on its own
+                    if (east && south && has(c + 1, r + 1)) // a little square: fill its middle
+                        sum += Mathf.Exp(-(Vector2.Distance(p, a + new Vector2(CellSize, -CellSize) * 0.5f) - CellSize * 0.3f) / blend);
+                }
+            }
+            return sum > 0f ? -blend * Mathf.Log(sum) : 1000f;
         }
 
-        /// <summary>Can a hero of this size stand here without poking over the edge of the path?</summary>
-        public bool CanStand(Vector3 world, float radius)
+        Vector2 CellCentre(int c, int r)
         {
-            return IsWalkable(world)
-                && IsWalkable(world + new Vector3(radius, 0f, radius))
-                && IsWalkable(world + new Vector3(radius, 0f, -radius))
-                && IsWalkable(world + new Vector3(-radius, 0f, radius))
-                && IsWalkable(world + new Vector3(-radius, 0f, -radius));
+            return new Vector2((c - (Grid.Width - 1) * 0.5f) * CellSize, ((Grid.Height - 1) * 0.5f - r) * CellSize);
+        }
+
+        static float SegmentDistance(Vector2 p, Vector2 a, Vector2 b)
+        {
+            Vector2 ab = b - a;
+            float t = Mathf.Clamp01(Vector2.Dot(p - a, ab) / ab.sqrMagnitude);
+            return Vector2.Distance(p, a + ab * t);
+        }
+
+        bool IsRoadCell(int c, int r)
+        {
+            CellKind kind = Grid.Kind(c, r);
+            return kind == CellKind.Path || kind == CellKind.Gate;
+        }
+
+        /// <summary>Above 0 = the hero may stand here (on the road, not on a crate or behind a shut gate).</summary>
+        float WalkRoom(Vector3 world, float margin)
+        {
+            return RoadHalfWidth - margin - NetworkDistance(transform.InverseTransformPoint(world), Grid.IsWalkable);
+        }
+
+        public bool CanStand(Vector3 world, float margin) { return WalkRoom(world, margin) >= 0f; }
+
+        /// <summary>
+        /// Moves the hero from one spot towards another but keeps them on the road:
+        /// stepping over the edge slides them smoothly along it instead.
+        /// </summary>
+        public Vector3 MoveOnRoad(Vector3 from, Vector3 to, float margin)
+        {
+            for (int i = 0; i < 4; i++)
+            {
+                float room = WalkRoom(to, margin);
+                if (room >= 0f) return to;
+
+                // Find which way is back onto the road and nudge that way.
+                const float e = 0.05f;
+                var back = new Vector3(
+                    WalkRoom(to + Vector3.right * e, margin) - WalkRoom(to - Vector3.right * e, margin), 0f,
+                    WalkRoom(to + Vector3.forward * e, margin) - WalkRoom(to - Vector3.forward * e, margin));
+                if (back.sqrMagnitude < 1e-8f) break;
+                to += back.normalized * (-room + 0.002f);
+            }
+            return CanStand(to, margin) ? to : from;
         }
 
         public Vector3 HalfSize
@@ -93,6 +161,8 @@ namespace Lumenvale
             Theme = theme;
 
             BuildWater();
+            useTiles = theme.pathTilePrefab;
+            if (!useTiles) BuildGround();
 
             for (int r = 0; r < grid.Height; r++)
             {
@@ -111,38 +181,38 @@ namespace Lumenvale
                             else if (decor == 'm') BuildMushrooms(cell, c, r);
                             break;
                         case CellKind.Path:
-                            BuildTile(cell, c, r, 1f);
+                            if (useTiles) BuildTile(cell, c, r, 1f);
                             break;
                         case CellKind.Prism:
-                            BuildTile(cell, c, r, 0.8f);
+                            if (useTiles) BuildTile(cell, c, r, 0.8f);
                             BuildPrism(cell);
                             break;
                         case CellKind.Tree:
-                            BuildTile(cell, c, r, 0.7f);
+                            if (useTiles) BuildTile(cell, c, r, 0.7f);
                             BuildTree(cell, c, r);
                             break;
                         case CellKind.Mirror:
-                            BuildTile(cell, c, r, 0.8f);
+                            if (useTiles) BuildTile(cell, c, r, 0.8f);
                             BuildMirror(cell, c, r);
                             break;
                         case CellKind.Emitter:
-                            BuildTile(cell, c, r, 0.9f);
+                            if (useTiles) BuildTile(cell, c, r, 0.9f);
                             BuildEmitter(cell);
                             break;
                         case CellKind.Crystal:
-                            BuildTile(cell, c, r, 0.9f);
+                            if (useTiles) BuildTile(cell, c, r, 0.9f);
                             BuildCrystal(cell, c, r);
                             break;
                         case CellKind.Gate:
-                            BuildTile(cell, c, r, 1f);
+                            if (useTiles) BuildTile(cell, c, r, 1f);
                             BuildGate(cell, c, r);
                             break;
                         case CellKind.Pillar:
-                            BuildTile(cell, c, r, 0.75f);
+                            if (useTiles) BuildTile(cell, c, r, 0.75f);
                             BuildPillar(cell, c, r);
                             break;
                         case CellKind.Lantern:
-                            BuildTile(cell, c, r, 0.6f);
+                            if (useTiles) BuildTile(cell, c, r, 0.6f);
                             BuildLantern(cell);
                             break;
                     }
@@ -160,22 +230,43 @@ namespace Lumenvale
             water.GetComponent<MeshRenderer>().receiveShadows = true;
         }
 
+        bool useTiles;
+
+        /// <summary>
+        /// The ground: one smooth mossy bank rising out of the water, with one continuous
+        /// road lying on top of it. Both are single shapes with rounded corners, not blocks.
+        /// </summary>
+        void BuildGround()
+        {
+            Vector3 half = HalfSize + new Vector3(3f, 0f, 3f);
+            var area = new Rect(-half.x, -half.z, half.x * 2f, half.z * 2f);
+
+            // A gentle wobble so the edges look hand-made rather than ruler-straight.
+            Func<float, float, float> wobble = (x, z) => Mathf.PerlinNoise(x * 0.45f + 31.7f, z * 0.45f + 12.3f) - 0.5f;
+
+            Mesh bank = ContourMesher.Build("Bank",
+                (x, z) => BankHalfWidth + wobble(x, z) * 0.5f - NetworkDistance(new Vector3(x, 0f, z), Grid.HasFloor),
+                area, 0.25f, 0f, WaterLevel - 0.9f, 0.55f, 0.25f);
+            AddGroundMesh("Bank", bank, Theme.ground, 0f);
+
+            Mesh road = ContourMesher.Build("Road",
+                (x, z) => RoadHalfWidth + wobble(x + 50f, z) * 0.12f - NetworkDistance(new Vector3(x, 0f, z), IsRoadCell),
+                area, 0.2f, 0f, -0.1f, 0.1f, 0.25f);
+            AddGroundMesh("Road", road, Theme.road, 0.04f);
+        }
+
+        void AddGroundMesh(string name, Mesh mesh, Material material, float y)
+        {
+            Transform t = Shapes.Group(name, transform, new Vector3(0f, y, 0f));
+            t.gameObject.AddComponent<MeshFilter>().sharedMesh = mesh;
+            t.gameObject.AddComponent<MeshRenderer>().sharedMaterial = material;
+        }
+
+        /// <summary>Only used when a tile prefab is set in the theme (old block style).</summary>
         void BuildTile(Transform cell, int c, int r, float size)
         {
             Transform art = Shapes.Spawn(Theme.pathTilePrefab, cell, "Tile");
-            if (art)
-            {
-                art.localScale *= size;
-                return;
-            }
-
-            // A stone slab on a darker foot that disappears into the water.
-            float wobble = (Hash(c, r, 1) - 0.5f) * 5f;
-            float width = (CellSize - 0.1f - Hash(c, r, 2) * 0.08f) * size;
-            Shapes.Prim(PrimitiveType.Cube, cell, "Slab", new Vector3(0f, -0.175f, 0f),
-                new Vector3(width, 0.35f, width), Theme.stone, new Vector3(0f, wobble, 0f));
-            Shapes.Prim(PrimitiveType.Cube, cell, "Foot", new Vector3(0f, -0.95f, 0f),
-                new Vector3(width * 0.78f, 1.2f, width * 0.78f), Theme.stoneDark, new Vector3(0f, wobble, 0f));
+            if (art) art.localScale *= size;
         }
 
         void BuildMirror(Transform cell, int c, int r)

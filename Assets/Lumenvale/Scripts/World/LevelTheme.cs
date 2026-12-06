@@ -13,6 +13,7 @@ namespace Lumenvale
     public sealed class LevelTheme : ScriptableObject
     {
         [Header("Prefabs (leave empty to use placeholder shapes)")]
+        [Tooltip("Leave empty for the smooth road. Setting a tile here switches back to square tiles.")]
         public GameObject pathTilePrefab;
         public GameObject mirrorPrefab;
         public GameObject emitterPrefab;
@@ -31,6 +32,8 @@ namespace Lumenvale
         public GameObject palPrefab;
 
         [Header("Placeholder materials")]
+        public Material road;
+        public Material ground;
         public Material stone;
         public Material stoneDark;
         public Material water;
@@ -59,6 +62,8 @@ namespace Lumenvale
         /// <summary>Fills every empty material slot with a simple coloured material.</summary>
         public void FillMissingMaterials()
         {
+            if (!road) road = Lit("Road", new Color(0.86f, 0.74f, 0.52f), 0.12f);
+            if (!ground) ground = Lit("Ground", new Color(0.33f, 0.52f, 0.36f), 0.1f);
             if (!stone) stone = Lit("Stone", new Color(0.66f, 0.72f, 0.58f), 0.15f);
             if (!stoneDark) stoneDark = Lit("StoneDark", new Color(0.27f, 0.34f, 0.31f), 0.1f);
             if (!water) water = Water();

@@ -3,14 +3,16 @@ using UnityEngine;
 namespace Lumenvale
 {
     /// <summary>
-    /// Walks the hero around the stone paths. There is no physics: the hero simply
-    /// may not step onto a cell the level says is not walkable (water, mirrors, crates, a shut gate).
+    /// Walks the hero along the road. There is no physics: the hero simply stays on the
+    /// road's smooth shape (and cannot pass crates or a shut gate).
     /// </summary>
     public sealed class HeroController : MonoBehaviour
     {
         public float walkSpeed = 3.4f;
         public float runSpeed = 5.8f;
         public float radius = 0.32f;
+        [Tooltip("How far from the road's edge the hero's feet stay.")]
+        public float edgeMargin = 0.14f;
         public float turnSpeed = 720f;
 
         public Transform visual;      // the part that bobs up and down
@@ -64,14 +66,8 @@ namespace Lumenvale
                 float speed = GameInput.Run ? runSpeed : walkSpeed;
                 Vector3 step = wish * (speed * Time.deltaTime);
 
-                // Try sideways and forwards separately, so the hero slides along edges
-                // instead of getting stuck on them.
-                Vector3 p = transform.position;
-                Vector3 tryX = p + new Vector3(step.x, 0f, 0f);
-                if (level.CanStand(tryX, radius)) p = tryX;
-                Vector3 tryZ = p + new Vector3(0f, 0f, step.z);
-                if (level.CanStand(tryZ, radius)) p = tryZ;
-                transform.position = p;
+                // Stay on the road: at its edge the hero slides along the curve.
+                transform.position = level.MoveOnRoad(transform.position, transform.position + step, edgeMargin);
 
                 Quaternion face = Quaternion.LookRotation(wish.normalized, Vector3.up);
                 transform.rotation = Quaternion.RotateTowards(transform.rotation, face, turnSpeed * Time.deltaTime);
@@ -112,7 +108,7 @@ namespace Lumenvale
                 Vector3 offset = level.CellToWorld(crateCol, crateRow) - transform.position;
                 float along = Vector3.Dot(offset, toCrate);
                 float sideways = (offset - toCrate * along).magnitude;
-                if (Vector3.Dot(heading, toCrate) < 0.5f || along > LevelView.CellSize * 0.5f + radius + 0.2f || sideways > 0.75f)
+                if (Vector3.Dot(heading, toCrate) < 0.5f || along > LevelView.CellSize * 0.5f + LevelView.RoadHalfWidth || sideways > 0.75f)
                     continue;
 
                 pushTimer += Time.deltaTime;
